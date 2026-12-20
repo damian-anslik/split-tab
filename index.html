@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#17120f" />
+  <title>SplitTab — Group Restaurant Ordering &amp; Bill Splitting</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <div class="app-shell" id="app-shell">
+    <!-- Persistent Top Bar (hidden on pure landing hero) -->
+    <header class="topbar" id="topbar" hidden>
+      <button class="brand-btn" id="btn-go-landing" type="button" aria-label="Back to SplitTab home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 4h14v16l-2.5-1.5L14 20l-2-1.5L10 20l-2.5-1.5L5 20V4z"/>
+            <line x1="8.5" y1="9" x2="15.5" y2="9"/>
+            <line x1="8.5" y1="13" x2="13" y2="13"/>
+          </svg>
+        </span>
+        <span class="brand-name">SplitTab</span>
+      </button>
+
+      <div class="table-pill" id="topbar-table-pill">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span>Table 7 · The Copper Kettle</span>
+      </div>
+    </header>
+
+    <!-- Main Screen Viewport -->
+    <main class="main-viewport" id="main-viewport">
+
+      <!-- =========================================================
+           SCREEN 0: LANDING
+      ========================================================== -->
+      <section class="screen screen-landing is-active" id="screen-landing" data-screen="landing">
+        <div class="landing-inner">
+          <div class="landing-badge">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>The Copper Kettle · Dublin 2</span>
+          </div>
+
+          <!-- Warm candlelit illustration (pure inline SVG) -->
+          <div class="hero-art" aria-hidden="true">
+            <svg viewBox="0 0 260 180" width="260" height="180" fill="none">
+              <defs>
+                <radialGradient id="candleGlow" cx="50%" cy="46%" r="48%">
+                  <stop offset="0%" stop-color="#f3a45d" stop-opacity="0.34"/>
+                  <stop offset="65%" stop-color="#d46b34" stop-opacity="0.09"/>
+                  <stop offset="100%" stop-color="#17120f" stop-opacity="0"/>
+                </radialGradient>
+                <linearGradient id="menuCardGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#2e241e"/>
+                  <stop offset="100%" stop-color="#211915"/>
+                </linearGradient>
+              </defs>
+              <circle cx="130" cy="86" r="82" fill="url(#candleGlow)"/>
+              <!-- Back receipt card -->
+              <rect x="132" y="34" width="84" height="108" rx="12" transform="rotate(8 132 34)" fill="#261e19" stroke="#e8b88a" stroke-opacity="0.22"/>
+              <line x1="146" y1="62" x2="190" y2="68" stroke="#f5eadc" stroke-opacity="0.28" stroke-width="3" stroke-linecap="round"/>
+              <line x1="143" y1="76" x2="180" y2="81" stroke="#f5eadc" stroke-opacity="0.18" stroke-width="3" stroke-linecap="round"/>
+              <line x1="140" y1="90" x2="184" y2="96" stroke="#f5eadc" stroke-opacity="0.18" stroke-width="3" stroke-linecap="round"/>
+              <circle cx="152" cy="116" r="8" fill="#e08a4b" fill-opacity="0.85"/>
+              <circle cx="168" cy="118" r="8" fill="#7bae7f" fill-opacity="0.85"/>
+              <circle cx="184" cy="120" r="8" fill="#c96b7c" fill-opacity="0.85"/>
+              <!-- Front menu card -->
+              <rect x="48" y="24" width="106" height="126" rx="14" fill="url(#menuCardGrad)" stroke="#e08a4b" stroke-opacity="0.48" stroke-width="1.4"/>
+              <text x="64" y="48" fill="#e8b88a" font-family="Georgia, serif" font-size="11" letter-spacing="1.2">EVENING MENU</text>
+              <line x1="64" y1="58" x2="138" y2="58" stroke="#e8b88a" stroke-opacity="0.25"/>
+              <rect x="64" y="68" width="48" height="5" rx="2.5" fill="#f5eadc" fill-opacity="0.72"/>
+              <rect x="122" y="68" width="16" height="5" rx="2.5" fill="#e08a4b"/>
+              <rect x="64" y="83" width="54" height="5" rx="2.5" fill="#f5eadc" fill-opacity="0.5"/>
+              <rect x="122" y="83" width="16" height="5" rx="2.5" fill="#e08a4b" fill-opacity="0.8"/>
+              <rect x="64" y="98" width="42" height="5" rx="2.5" fill="#f5eadc" fill-opacity="0.5"/>
+              <rect x="122" y="98" width="16" height="5" rx="2.5" fill="#e08a4b" fill-opacity="0.8"/>
+              <rect x="64" y="113" width="50" height="5" rx="2.5" fill="#f5eadc" fill-opacity="0.38"/>
+              <rect x="122" y="113" width="16" height="5" rx="2.5" fill="#e08a4b" fill-opacity="0.7"/>
+              <!-- Subtle scan brackets -->
+              <path d="M40 42V28a8 8 0 0 1 8-8h14" stroke="#f0a868" stroke-width="2" stroke-linecap="round"/>
+              <path d="M162 42V28a8 8 0 0 0-8-8h-14" stroke="#f0a868" stroke-width="2" stroke-linecap="round"/>
+              <path d="M40 132v14a8 8 0 0 0 8 8h14" stroke="#f0a868" stroke-width="2" stroke-linecap="round"/>
+              <path d="M162 132v14a8 8 0 0 1-8 8h-14" stroke="#f0a868" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </div>
+
+          <div class="landing-copy">
+            <h1 class="landing-title">SplitTab</h1>
+            <p class="landing-tagline">
+              Scan the table’s menu, order together in real time, and split the bill down to the cent.
+            </p>
+          </div>
+
+          <div class="landing-actions">
+            <button class="btn btn-primary btn-lg btn-block" id="btn-scan-menu" type="button">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7V5a2 2 0 0 1 2-2h2"/>
+                <path d="M16 3h2a2 2 0 0 1 2 2v2"/>
+                <path d="M20 17v2a2 2 0 0 1-2 2h-2"/>
+                <path d="M8 21H6a2 2 0 0 1-2-2v-2"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>Scan a menu</span>
+            </button>
+
+            <button class="btn btn-ghost btn-block" id="btn-jump-demo" type="button">
+              <span>Jump straight to Table 7 (8 friends)</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+
+          <div class="landing-pillars" aria-label="Highlights">
+            <div class="pillar-chip">
+              <span class="pillar-dot"></span>
+              <span>Shared plates split fairly</span>
+            </div>
+            <div class="pillar-chip">
+              <span class="pillar-dot"></span>
+              <span>One clean waiter readout</span>
+            </div>
+            <div class="pillar-chip">
+              <span class="pillar-dot"></span>
+              <span>1-tap Revolut settle-up</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCREEN 1: MENU SCAN + EXTRACTED EDITABLE MENU
+      ========================================================== -->
+      <section class="screen" id="screen-menu" data-screen="menu">
+        <div class="screen-header">
+          <div>
+            <p class="eyebrow">Step 1 · Scanned Menu</p>
+            <h2 class="screen-title">The Copper Kettle</h2>
+            <p class="screen-subtitle">
+              <span id="menu-item-count">18</span> items extracted in euros · Tap any dish or price to edit
+            </p>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="btn-rescan" type="button">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+              <path d="M3 3v5h5"/>
+            </svg>
+            <span>Rescan</span>
+          </button>
+        </div>
+
+        <div class="info-banner">
+          <span class="info-icon" aria-hidden="true">✦</span>
+          <span>OCR matched <strong>18 dishes</strong> across 5 courses. Prices &amp; names stay synced with everyone’s order.</span>
+        </div>
+
+        <div id="extracted-menu-list" class="menu-groups"></div>
+
+        <div class="screen-footer-cta">
+          <button class="btn btn-secondary" id="btn-add-menu-item" type="button">+ Add item</button>
+          <button class="btn btn-primary btn-grow" data-goto="share" type="button">
+            <span>Share with your table</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCREEN 2: SHARE WITH YOUR TABLE
+      ========================================================== -->
+      <section class="screen" id="screen-share" data-screen="share">
+        <div class="screen-header">
+          <div>
+            <p class="eyebrow">Step 2 · Table Lobby</p>
+            <h2 class="screen-title">Share with your table</h2>
+            <p class="screen-subtitle">Friends scan or open the link to pick what they want</p>
+          </div>
+        </div>
+
+        <div class="card share-card">
+          <div class="qr-wrap">
+            <div class="qr-frame" id="qr-container" role="img" aria-label="QR code for SplitTab table link"></div>
+            <div class="qr-meta">
+              <span class="qr-table-label">Table 7 · Dublin 2</span>
+              <p class="qr-caption">Point any camera to join live</p>
+            </div>
+          </div>
+
+          <div class="share-link-box">
+            <div class="share-link-text">
+              <span class="share-link-label">Table invite link</span>
+              <code class="share-url" id="share-url-text">splittab.ie/t/copper-7k4m</code>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="btn-copy-link" type="button">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <span id="copy-link-label">Copy</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="section-heading-row">
+          <h3 class="section-heading">Joined at the table</h3>
+          <span class="pill-count" id="friends-joined-pill">8 of 8 live</span>
+        </div>
+
+        <div class="friends-grid" id="share-friends-grid"></div>
+
+        <div class="screen-footer-cta">
+          <button class="btn btn-primary btn-lg btn-block" data-goto="order" type="button">
+            <span>Start ordering</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCREEN 3: ORDERING
+      ========================================================== -->
+      <section class="screen" id="screen-order" data-screen="order">
+        <div class="screen-header compact-header">
+          <div>
+            <p class="eyebrow">Step 3 · Group Ordering</p>
+            <h2 class="screen-title">Tap a friend to order</h2>
+          </div>
+          <div class="header-stat">
+            <span class="header-stat-label">Table subtotal</span>
+            <strong class="header-stat-value" id="order-table-subtotal">€0.00</strong>
+          </div>
+        </div>
+
+        <!-- Sticky Person Switcher + Category Pills -->
+        <div class="sticky-controls">
+          <div class="person-chips-scroller" id="person-chips" role="tablist" aria-label="Act as diner"></div>
+          <div class="acting-banner" id="acting-banner"></div>
+          <div class="category-pills" id="order-category-pills" role="tablist" aria-label="Menu categories"></div>
+        </div>
+
+        <!-- Menu Items for Ordering -->
+        <div class="order-menu-list" id="order-menu-list"></div>
+
+        <!-- Active Shared Items Quick Strip -->
+        <div class="shared-section" id="shared-items-section">
+          <div class="section-heading-row">
+            <h3 class="section-heading">Shared plates &amp; bottles</h3>
+            <span class="pill-count" id="shared-count-pill">0 shared</span>
+          </div>
+          <div id="shared-items-list" class="shared-list"></div>
+        </div>
+
+        <div class="screen-footer-cta">
+          <button class="btn btn-primary btn-lg btn-block" data-goto="summary" type="button">
+            <span>View live bill summary</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCREEN 4: LIVE SUMMARY
+      ========================================================== -->
+      <section class="screen" id="screen-summary" data-screen="summary">
+        <div class="screen-header">
+          <div>
+            <p class="eyebrow">Step 4 · Live Bill Split</p>
+            <h2 class="screen-title">Everyone’s exact share</h2>
+            <p class="screen-subtitle">Updates instantly with shared plates, service &amp; tip</p>
+          </div>
+        </div>
+
+        <!-- Totals Hero Card -->
+        <div class="card totals-hero-card">
+          <div class="totals-main-row">
+            <div>
+              <span class="totals-label">Table Grand Total</span>
+              <div class="totals-grand" id="summary-grand-total">€0.00</div>
+            </div>
+            <div class="totals-item-pill" id="summary-total-items">0 items</div>
+          </div>
+
+          <div class="totals-breakdown-grid">
+            <div class="totals-mini">
+              <span>Food &amp; drink</span>
+              <strong id="summary-subtotal">€0.00</strong>
+            </div>
+            <div class="totals-mini">
+              <span>Service (10%)</span>
+              <strong id="summary-service">€0.00</strong>
+            </div>
+            <div class="totals-mini">
+              <span id="summary-tip-label">Tip</span>
+              <strong id="summary-tip">€0.00</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Service Charge & Tip Controls -->
+        <div class="card controls-card">
+          <div class="toggle-row">
+            <div>
+              <div class="control-title">Service charge (10%)</div>
+              <div class="control-sub">Standard for groups of 6+ · split proportionally</div>
+            </div>
+            <button class="switch" id="toggle-service" type="button" role="switch" aria-checked="true" aria-label="Toggle 10 percent service charge">
+              <span class="switch-thumb"></span>
+            </button>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="tip-control-block">
+            <div class="tip-header-row">
+              <div class="control-title">Add a tip</div>
+              <span class="tip-hint" id="tip-hint-text">Applied proportionally</span>
+            </div>
+            <div class="tip-options" id="tip-options" role="radiogroup" aria-label="Tip options">
+              <button class="tip-pill" type="button" data-tip-mode="pct" data-tip-value="0">No tip</button>
+              <button class="tip-pill" type="button" data-tip-mode="pct" data-tip-value="5">5%</button>
+              <button class="tip-pill" type="button" data-tip-mode="pct" data-tip-value="10">10%</button>
+              <button class="tip-pill" type="button" data-tip-mode="pct" data-tip-value="15">15%</button>
+              <button class="tip-pill" type="button" data-tip-mode="custom" data-tip-value="custom">Custom €</button>
+            </div>
+            <div class="custom-tip-row" id="custom-tip-row" hidden>
+              <label for="custom-tip-input" class="custom-tip-label">Table tip amount (€)</label>
+              <div class="euro-input-wrap">
+                <span class="euro-prefix">€</span>
+                <input id="custom-tip-input" type="number" min="0" max="500" step="1" value="20" inputmode="decimal" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-heading-row">
+          <h3 class="section-heading">Per-person breakdown</h3>
+          <span class="section-note">Tap a name for receipt</span>
+        </div>
+
+        <div class="person-summary-list" id="person-summary-list"></div>
+
+        <div class="screen-footer-cta">
+          <button class="btn btn-secondary" data-goto="order" type="button">Edit order</button>
+          <button class="btn btn-primary btn-grow" data-goto="waiter" type="button">
+            <span>Waiter view</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCREEN 5: WAITER VIEW
+      ========================================================== -->
+      <section class="screen" id="screen-waiter" data-screen="waiter">
+        <div class="screen-header">
+          <div>
+            <p class="eyebrow">Step 5 · Ready to Read Out</p>
+            <h2 class="screen-title">Waiter order sheet</h2>
+            <p class="screen-subtitle">Combined quantities for Table 7 · Tap lines to tick off</p>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btn-reset-waiter-ticks" type="button">Reset ticks</button>
+        </div>
+
+        <div class="card waiter-hero">
+          <div class="waiter-hero-stat">
+            <strong id="waiter-total-qty">0</strong>
+            <span>Total items</span>
+          </div>
+          <div class="waiter-hero-sep"></div>
+          <div class="waiter-hero-stat">
+            <strong id="waiter-course-count">0</strong>
+            <span>Courses</span>
+          </div>
+          <div class="waiter-hero-sep"></div>
+          <div class="waiter-hero-stat">
+            <strong>8</strong>
+            <span>Guests</span>
+          </div>
+        </div>
+
+        <div id="waiter-grouped-list" class="waiter-groups"></div>
+
+        <div class="screen-footer-cta">
+          <button class="btn btn-secondary" data-goto="summary" type="button">Back to split</button>
+          <button class="btn btn-primary btn-grow" data-goto="settle" type="button">
+            <span>Go to settle up</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCREEN 6: SETTLE-UP VIEW
+      ========================================================== -->
+      <section class="screen" id="screen-settle" data-screen="settle">
+        <div class="screen-header">
+          <div>
+            <p class="eyebrow">Step 6 · Settle Up</p>
+            <h2 class="screen-title">Pay once, settle in seconds</h2>
+            <p class="screen-subtitle">One card pays the restaurant, everyone else Revolut’s their share</p>
+          </div>
+        </div>
+
+        <!-- Who pays the restaurant -->
+        <div class="card payer-card">
+          <div class="payer-top-row">
+            <div>
+              <span class="eyebrow-muted">Paying the restaurant</span>
+              <h3 class="payer-headline" id="payer-headline">Damian pays The Copper Kettle</h3>
+            </div>
+            <div class="payer-total" id="settle-grand-total">€0.00</div>
+          </div>
+
+          <div class="payer-select-row">
+            <label for="payer-select" class="payer-select-label">Cardholder:</label>
+            <select id="payer-select" class="payer-select" aria-label="Choose who pays the restaurant"></select>
+          </div>
+
+          <div class="payer-math-strip">
+            <div class="payer-math-item">
+              <span id="payer-own-label">Damian’s own share</span>
+              <strong id="payer-own-share">€0.00</strong>
+            </div>
+            <div class="payer-math-item">
+              <span>To collect from table</span>
+              <strong class="accent-text" id="payer-to-collect">€0.00</strong>
+            </div>
+          </div>
+
+          <div class="settle-progress-wrap">
+            <div class="settle-progress-header">
+              <span id="settle-progress-label">0 of 7 requested</span>
+              <span id="settle-progress-amount">€0.00 / €0.00</span>
+            </div>
+            <div class="settle-progress-bar">
+              <div class="settle-progress-fill" id="settle-progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-heading-row">
+          <h3 class="section-heading" id="owes-section-heading">What everyone owes Damian</h3>
+          <button class="btn btn-revolut-outline btn-sm" id="btn-request-all" type="button">Request all</button>
+        </div>
+
+        <div class="settle-list" id="settle-list"></div>
+
+        <div class="screen-footer-cta">
+          <button class="btn btn-secondary btn-block" data-goto="order" type="button">
+            <span>Add another round of drinks</span>
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Persistent Bottom Navigation Bar (shown on steps 1–6) -->
+    <nav class="bottom-nav" id="bottom-nav" aria-label="Primary navigation" hidden>
+      <button class="nav-item" type="button" data-nav="menu">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h10"/>
+        </svg>
+        <span>Menu</span>
+      </button>
+      <button class="nav-item" type="button" data-nav="share">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+          <circle cx="9.5" cy="7" r="3.5"/>
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+          <path d="M16 3.13a3.5 3.5 0 0 1 0 6.75"/>
+        </svg>
+        <span>Table</span>
+      </button>
+      <button class="nav-item" type="button" data-nav="order">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M12 8v8M8 12h8"/>
+        </svg>
+        <span>Order</span>
+      </button>
+      <button class="nav-item" type="button" data-nav="summary">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2V3z"/>
+          <path d="M9 8h6M9 12h6M9 16h3"/>
+        </svg>
+        <span>Summary</span>
+      </button>
+      <button class="nav-item" type="button" data-nav="waiter">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 11l3 3L22 4"/>
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+        </svg>
+        <span>Waiter</span>
+      </button>
+      <button class="nav-item" type="button" data-nav="settle">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="5" width="20" height="14" rx="2.5"/>
+          <line x1="2" y1="10" x2="22" y2="10"/>
+          <line x1="6" y1="15" x2="10" y2="15"/>
+        </svg>
+        <span>Settle</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- =========================================================
+       SIMULATED SCANNING OVERLAY
+  ========================================================== -->
+  <div class="scan-overlay" id="scan-overlay" hidden aria-modal="true" role="dialog" aria-label="Scanning restaurant menu">
+    <div class="scan-stage">
+      <div class="scan-top">
+        <span class="scan-pill">
+          <span class="live-dot"></span>
+          <span>Live Menu OCR</span>
+        </span>
+        <button class="btn btn-ghost btn-sm" id="btn-skip-scan" type="button">Skip</button>
+      </div>
+
+      <div class="scan-viewfinder">
+        <div class="vf-corner vf-tl"></div>
+        <div class="vf-corner vf-tr"></div>
+        <div class="vf-corner vf-bl"></div>
+        <div class="vf-corner vf-br"></div>
+
+        <!-- Simulated Physical Irish Paper Menu -->
+        <div class="paper-menu">
+          <div class="paper-crest">THE COPPER KETTLE</div>
+          <div class="paper-sub">FADE STREET · DUBLIN 2 · EVENING MENU</div>
+          <div class="paper-rule"></div>
+
+          <div class="paper-sec">STARTERS</div>
+          <div class="paper-row" data-scan-line="1"><span>West Cork Seafood Chowder</span><span>€9.50</span></div>
+          <div class="paper-row" data-scan-line="2"><span>Smoked Gubbeen &amp; Leek Tart</span><span>€10.50</span></div>
+          <div class="paper-row" data-scan-line="3"><span>Carlingford Oysters (Half Dozen)</span><span>€16.00</span></div>
+          <div class="paper-row" data-scan-line="4"><span>Crispy Clonakilty Black Pudding</span><span>€11.00</span></div>
+
+          <div class="paper-sec">MAINS</div>
+          <div class="paper-row" data-scan-line="5"><span>Slow-Braised Wicklow Lamb Shank</span><span>€26.50</span></div>
+          <div class="paper-row" data-scan-line="6"><span>Pan-Seared Wild Atlantic Hake</span><span>€24.00</span></div>
+          <div class="paper-row" data-scan-line="7"><span>Hereford Ribeye Steak (10oz)</span><span>€32.00</span></div>
+          <div class="paper-row" data-scan-line="8"><span>Guinness &amp; Beef Pie</span><span>€21.50</span></div>
+
+          <div class="paper-sec">SIDES &amp; DRINKS</div>
+          <div class="paper-row" data-scan-line="9"><span>Hand-Cut Skin-On Chips</span><span>€5.50</span></div>
+          <div class="paper-row" data-scan-line="10"><span>Pint of Guinness · Rioja Reserva</span><span>€6.80 / €36</span></div>
+        </div>
+
+        <div class="scan-laser" id="scan-laser"></div>
+      </div>
+
+      <div class="scan-status-box">
+        <div class="scan-status-text" id="scan-status-text">Aligning menu page…</div>
+        <div class="scan-progress-track">
+          <div class="scan-progress-bar" id="scan-progress-bar"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       BOTTOM SHEET MODAL (Shared Item Picker / Edit Dish / Revolut)
+  ========================================================== -->
+  <div class="sheet-backdrop" id="sheet-backdrop" hidden>
+    <div class="sheet-panel" id="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h3 class="sheet-title" id="sheet-title">Modal</h3>
+        <button class="icon-close-btn" id="sheet-close" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="6" y1="6" x2="18" y2="18"/>
+            <line x1="18" y1="6" x2="6" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="sheet-body" id="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Feedback -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
