@@ -73,23 +73,43 @@
   ];
 
   /* ------------------------------------------------------------------------
-     2. APPLICATION STATE
+     2. APPLICATION STATE (MULTI-ROUND)
      ------------------------------------------------------------------------ */
+  function createEmptyRound(number) {
+    return {
+      id: `r${number}`,
+      number,
+      individualOrders: cloneIndividualOrders({}),
+      sharedOrders: [],
+      waiterCheckedIds: new Set()
+    };
+  }
+
   const state = {
     screen: "landing", // landing | menu | share | order | summary | waiter | settle
     menu: INITIAL_MENU.map((item) => ({ ...item })),
     nextMenuId: 19,
     nextSharedId: 5,
+    nextRoundNumber: 2,
+    rounds: [
+      {
+        id: "r1",
+        number: 1,
+        individualOrders: cloneIndividualOrders(INITIAL_INDIVIDUAL_ORDERS),
+        sharedOrders: INITIAL_SHARED_ORDERS.map((s) => ({ ...s, participants: [...s.participants] })),
+        waiterCheckedIds: new Set()
+      }
+    ],
+    activeRoundId: "r1",
     activePersonId: "damian",
     activeCategory: "All",
-    individualOrders: cloneIndividualOrders(INITIAL_INDIVIDUAL_ORDERS),
-    sharedOrders: INITIAL_SHARED_ORDERS.map((s) => ({ ...s, participants: [...s.participants] })),
     serviceChargeEnabled: true,
     tipMode: "pct", // "pct" | "custom"
     tipPct: 5,      // 0, 5, 10, 15
     customTipCents: 2000,
     expandedSummaryIds: new Set(["damian"]),
-    waiterCheckedIds: new Set(),
+    waiterScope: "all", // "latest" ("New round only") | "all" ("Everything")
+    waiterAllCheckedIds: new Set(),
     payerId: "damian",
     revolutStatus: {} // { [personId]: "none" | "requested" | "paid" }
   };
@@ -103,6 +123,111 @@
       out[f.id] = { ...(src[f.id] || {}) };
     });
     return out;
+  }
+
+  function getRoundById(roundId) {
+    return state.rounds.find((r) => r.id === roundId) || state.rounds[state.rounds.length - 1];
+  }
+
+  function getActiveRound() {
+    return getRoundById(state.activeRoundId);
+  }
+
+  function getLatestRound() {
+    return state.rounds[state.rounds.length - 1];
+  }
+
+  function getRoundItemUnits(round) {
+    let units = 0;
+    FRIENDS.forEach((f) => {
+      const bag = round.individualOrders[f.id] || {};
+      Object.entries(bag).forEach(([itemId, qty]) => {
+        if (qty > 0 && getMenuItem(itemId)) units += qty;
+      });
+    });
+    round.sharedOrders.forEach((sh) => {
+      if (sh.qty > 0 && sh.participants && sh.participants.length > 0 && getMenuItem(sh.itemId)) {
+        units += sh.qty;
+      }
+    });
+    return units;
+  }
+
+  function computeRoundPersonStats(round) {
+    const byPerson = {};
+    FRIENDS.forEach((f) => {
+      byPerson[f.id] = { itemCount: 0, subtotalCents: 0 };
+    });
+
+    let roundUnits = 0;
+
+    FRIENDS.forEach((f) => {
+      const bag = round.individualOrders[f.id] || {};
+      Object.entries(bag).forEach(([itemId, qty]) => {
+        if (!qty || qty <= 0) return;
+        const item = getMenuItem(itemId);
+        if (!item) return;
+        roundUnits += qty;
+        byPerson[f.id].itemCount += qty;
+        byPerson[f.id].subtotalCents += item.priceCents * qty;
+      });
+    });
+
+    round.sharedOrders.forEach((sh) => {
+      if (!sh.qty || sh.qty <= 0 || !sh.participants || sh.participants.length === 0) return;
+      const item = getMenuItem(sh.itemId);
+      if (!item) return;
+      const validParticipants = sh.participants.filter((pid) => byPerson[pid]);
+      if (validParticipants.length === 0) return;
+
+      const lineCents = item.priceCents * sh.qty;
+      roundUnits += sh.qty;
+      const splits = splitEvenlyCents(lineCents, validParticipants);
+      validParticipants.forEach((pid) => {
+        byPerson[pid].itemCount += 1;
+        byPerson[pid].subtotalCents += splits[pid];
+      });
+    });
+
+    const roundSubtotalCents = FRIENDS.reduce((sum, f) => sum + byPerson[f.id].subtotalCents, 0);
+    return { byPerson, roundUnits, roundSubtotalCents };
+  }
+
+  function startNewRound(shouldNavigateToOrder) {
+    const bill = computeBill();
+    if (bill.totalItemUnits === 0) {
+      state.activeRoundId = state.rounds[0].id;
+      if (shouldNavigateToOrder) {
+        navigateTo("order");
+      } else {
+        renderCurrentScreen();
+      }
+      showToast("Add items to Round 1 first");
+      return;
+    }
+
+    const latest = getLatestRound();
+    if (getRoundItemUnits(latest) === 0) {
+      state.activeRoundId = latest.id;
+      if (shouldNavigateToOrder) {
+        navigateTo("order");
+      } else {
+        renderCurrentScreen();
+      }
+      showToast(`Round ${latest.number} is already open — add items below`);
+      return;
+    }
+
+    const newRound = createEmptyRound(state.nextRoundNumber++);
+    state.rounds.push(newRound);
+    state.activeRoundId = newRound.id;
+
+    if (shouldNavigateToOrder) {
+      navigateTo("order");
+    } else {
+      renderCurrentScreen();
+    }
+    showToast(`Started Round ${newRound.number} — tap items to order more`);
   }
 
   /* ------------------------------------------------------------------------
@@ -176,7 +301,9 @@
   }
 
   /**
-   * Computes full bill state: per-person lines, subtotals, service, tip, grand total.
+   * Computes full bill state accumulated across ALL rounds:
+   * per-round summaries, per-person lines (with per-round grouping),
+   * subtotals, service, tip, and cent-exact grand total.
    */
   function computeBill() {
     const byPerson = {};
@@ -184,6 +311,7 @@
       byPerson[f.id] = {
         friend: f,
         lines: [],
+        byRound: [],
         itemCount: 0,
         subtotalCents: 0,
         serviceCents: 0,
@@ -192,57 +320,110 @@
       };
     });
 
+    const roundSummaries = [];
     let totalItemUnits = 0;
 
-    // 1. Individual orders
-    FRIENDS.forEach((f) => {
-      const bag = state.individualOrders[f.id] || {};
-      Object.entries(bag).forEach(([itemId, qty]) => {
-        if (!qty || qty <= 0) return;
-        const item = getMenuItem(itemId);
-        if (!item) return;
-        const lineCents = item.priceCents * qty;
-        totalItemUnits += qty;
-        byPerson[f.id].itemCount += qty;
-        byPerson[f.id].subtotalCents += lineCents;
-        byPerson[f.id].lines.push({
-          type: "individual",
-          itemId: item.id,
-          name: item.name,
-          qty,
-          cents: lineCents,
-          label: `${qty} × ${item.name}`
+    state.rounds.forEach((round) => {
+      let roundItemUnits = 0;
+      let roundSubtotalCents = 0;
+      let roundSharedCount = 0;
+
+      const personRoundBuckets = {};
+      FRIENDS.forEach((f) => {
+        personRoundBuckets[f.id] = {
+          roundId: round.id,
+          roundNumber: round.number,
+          lines: [],
+          itemCount: 0,
+          subtotalCents: 0
+        };
+      });
+
+      // 1. Individual orders in this round
+      FRIENDS.forEach((f) => {
+        const bag = round.individualOrders[f.id] || {};
+        Object.entries(bag).forEach(([itemId, qty]) => {
+          if (!qty || qty <= 0) return;
+          const item = getMenuItem(itemId);
+          if (!item) return;
+          const lineCents = item.priceCents * qty;
+          totalItemUnits += qty;
+          roundItemUnits += qty;
+          roundSubtotalCents += lineCents;
+
+          const lineObj = {
+            type: "individual",
+            roundId: round.id,
+            roundNumber: round.number,
+            itemId: item.id,
+            name: item.name,
+            qty,
+            cents: lineCents,
+            label: `${qty} × ${item.name}`
+          };
+
+          byPerson[f.id].itemCount += qty;
+          byPerson[f.id].subtotalCents += lineCents;
+          byPerson[f.id].lines.push(lineObj);
+
+          personRoundBuckets[f.id].itemCount += qty;
+          personRoundBuckets[f.id].subtotalCents += lineCents;
+          personRoundBuckets[f.id].lines.push(lineObj);
         });
       });
-    });
 
-    // 2. Shared orders
-    state.sharedOrders.forEach((sh) => {
-      if (!sh.qty || sh.qty <= 0 || !sh.participants || sh.participants.length === 0) return;
-      const item = getMenuItem(sh.itemId);
-      if (!item) return;
-      const validParticipants = sh.participants.filter((pid) => byPerson[pid]);
-      if (validParticipants.length === 0) return;
+      // 2. Shared orders in this round
+      round.sharedOrders.forEach((sh) => {
+        if (!sh.qty || sh.qty <= 0 || !sh.participants || sh.participants.length === 0) return;
+        const item = getMenuItem(sh.itemId);
+        if (!item) return;
+        const validParticipants = sh.participants.filter((pid) => byPerson[pid]);
+        if (validParticipants.length === 0) return;
 
-      const lineCents = item.priceCents * sh.qty;
-      totalItemUnits += sh.qty;
-      const splits = splitEvenlyCents(lineCents, validParticipants);
+        const lineCents = item.priceCents * sh.qty;
+        totalItemUnits += sh.qty;
+        roundItemUnits += sh.qty;
+        roundSubtotalCents += lineCents;
+        roundSharedCount += 1;
 
-      validParticipants.forEach((pid) => {
-        const shareCents = splits[pid];
-        byPerson[pid].itemCount += 1;
-        byPerson[pid].subtotalCents += shareCents;
-        byPerson[pid].lines.push({
-          type: "shared",
-          sharedId: sh.id,
-          itemId: item.id,
-          name: item.name,
-          qty: sh.qty,
-          splitCount: validParticipants.length,
-          cents: shareCents,
-          label: `${sh.qty > 1 ? `${sh.qty} × ` : ""}${item.name}`,
-          tag: `1/${validParticipants.length} shared`
+        const splits = splitEvenlyCents(lineCents, validParticipants);
+
+        validParticipants.forEach((pid) => {
+          const shareCents = splits[pid];
+          const lineObj = {
+            type: "shared",
+            roundId: round.id,
+            roundNumber: round.number,
+            sharedId: sh.id,
+            itemId: item.id,
+            name: item.name,
+            qty: sh.qty,
+            splitCount: validParticipants.length,
+            cents: shareCents,
+            label: `${sh.qty > 1 ? `${sh.qty} × ` : ""}${item.name}`,
+            tag: `1/${validParticipants.length} shared`
+          };
+
+          byPerson[pid].itemCount += 1;
+          byPerson[pid].subtotalCents += shareCents;
+          byPerson[pid].lines.push(lineObj);
+
+          personRoundBuckets[pid].itemCount += 1;
+          personRoundBuckets[pid].subtotalCents += shareCents;
+          personRoundBuckets[pid].lines.push(lineObj);
         });
+      });
+
+      FRIENDS.forEach((f) => {
+        byPerson[f.id].byRound.push(personRoundBuckets[f.id]);
+      });
+
+      roundSummaries.push({
+        id: round.id,
+        number: round.number,
+        itemUnits: roundItemUnits,
+        sharedCount: roundSharedCount,
+        subtotalCents: roundSubtotalCents
       });
     });
 
@@ -272,6 +453,7 @@
     const grandTotalCents = tableSubtotalCents + serviceCents + tipCents;
 
     return {
+      rounds: roundSummaries,
       byPerson,
       tableSubtotalCents,
       serviceCents,
@@ -282,25 +464,39 @@
   }
 
   /**
-   * Computes grouped Waiter View items combining individual + shared quantities.
+   * Computes grouped Waiter View items combining individual + shared quantities
+   * for either the latest round ("latest") or all rounds ("all").
    */
-  function computeWaiterGroups() {
+  function computeWaiterGroups(scope) {
+    const targetRounds = scope === "latest" ? [getLatestRound()] : state.rounds;
     const totalsByItem = {};
 
-    FRIENDS.forEach((f) => {
-      const bag = state.individualOrders[f.id] || {};
-      Object.entries(bag).forEach(([itemId, qty]) => {
-        if (!qty || qty <= 0) return;
-        if (!totalsByItem[itemId]) totalsByItem[itemId] = { qty: 0, sharedQty: 0 };
-        totalsByItem[itemId].qty += qty;
-      });
-    });
+    targetRounds.forEach((round) => {
+      const roundTotals = {};
 
-    state.sharedOrders.forEach((sh) => {
-      if (!sh.qty || sh.qty <= 0 || sh.participants.length === 0) return;
-      if (!totalsByItem[sh.itemId]) totalsByItem[sh.itemId] = { qty: 0, sharedQty: 0 };
-      totalsByItem[sh.itemId].qty += sh.qty;
-      totalsByItem[sh.itemId].sharedQty += sh.qty;
+      FRIENDS.forEach((f) => {
+        const bag = round.individualOrders[f.id] || {};
+        Object.entries(bag).forEach(([itemId, qty]) => {
+          if (!qty || qty <= 0) return;
+          if (!totalsByItem[itemId]) totalsByItem[itemId] = { qty: 0, sharedQty: 0, perRound: [] };
+          totalsByItem[itemId].qty += qty;
+          roundTotals[itemId] = (roundTotals[itemId] || 0) + qty;
+        });
+      });
+
+      round.sharedOrders.forEach((sh) => {
+        if (!sh.qty || sh.qty <= 0 || !sh.participants || sh.participants.length === 0) return;
+        if (!totalsByItem[sh.itemId]) totalsByItem[sh.itemId] = { qty: 0, sharedQty: 0, perRound: [] };
+        totalsByItem[sh.itemId].qty += sh.qty;
+        totalsByItem[sh.itemId].sharedQty += sh.qty;
+        roundTotals[sh.itemId] = (roundTotals[sh.itemId] || 0) + sh.qty;
+      });
+
+      Object.entries(roundTotals).forEach(([itemId, qty]) => {
+        if (qty > 0 && totalsByItem[itemId]) {
+          totalsByItem[itemId].perRound.push({ roundNumber: round.number, qty });
+        }
+      });
     });
 
     const groups = [];
@@ -310,7 +506,8 @@
         .map((m) => ({
           item: m,
           qty: totalsByItem[m.id].qty,
-          sharedQty: totalsByItem[m.id].sharedQty
+          sharedQty: totalsByItem[m.id].sharedQty,
+          perRound: totalsByItem[m.id].perRound
         }));
       if (items.length > 0) {
         groups.push({
@@ -352,6 +549,12 @@
     state.screen = screenName;
     const isLanding = screenName === "landing";
 
+    if (screenName === "waiter") {
+      const latest = getLatestRound();
+      const newRoundHasItems = state.rounds.length > 1 && getRoundItemUnits(latest) > 0;
+      state.waiterScope = newRoundHasItems ? "latest" : "all";
+    }
+
     $("#topbar").hidden = isLanding;
     $("#bottom-nav").hidden = isLanding;
 
@@ -383,7 +586,7 @@
         renderSummaryScreen(bill);
         break;
       case "waiter":
-        renderWaiterScreen();
+        renderWaiterScreen(bill);
         break;
       case "settle":
         renderSettleScreen(bill);
@@ -563,10 +766,14 @@
     if (delBtn && existing) {
       delBtn.addEventListener("click", () => {
         state.menu = state.menu.filter((m) => m.id !== existing.id);
-        FRIENDS.forEach((f) => {
-          delete state.individualOrders[f.id][existing.id];
+        state.rounds.forEach((round) => {
+          FRIENDS.forEach((f) => {
+            delete round.individualOrders[f.id][existing.id];
+          });
+          round.sharedOrders = round.sharedOrders.filter((s) => s.itemId !== existing.id);
+          round.waiterCheckedIds.delete(existing.id);
         });
-        state.sharedOrders = state.sharedOrders.filter((s) => s.itemId !== existing.id);
+        state.waiterAllCheckedIds.delete(existing.id);
         closeSheet();
         renderCurrentScreen();
         showToast(`Removed "${existing.name}" from menu`);
@@ -672,31 +879,95 @@
   }
 
   /* ------------------------------------------------------------------------
-     8. RENDER STEP 3: ORDERING SCREEN
+     8. RENDER STEP 3: ORDERING SCREEN (ROUND-AWARE)
      ------------------------------------------------------------------------ */
   function renderOrderScreen(bill) {
-    $("#order-table-subtotal").textContent = formatEuro(bill.tableSubtotalCents);
+    const activeRound = getActiveRound();
+    const latestRound = getLatestRound();
+    const isLatestRound = activeRound.id === latestRound.id;
+    const roundStats = computeRoundPersonStats(activeRound);
+    const hasAnyOrder = bill.totalItemUnits > 0;
 
-    // 1. Person switcher chips
+    // Header subtotal stat
+    $("#order-round-stat-label").textContent =
+      state.rounds.length > 1 ? `Round ${activeRound.number}` : "Round 1 subtotal";
+    $("#order-table-subtotal").textContent = formatEuro(roundStats.roundSubtotalCents);
+
+    const allRoundsSubEl = $("#order-all-rounds-total");
+    if (state.rounds.length > 1) {
+      allRoundsSubEl.textContent = `All rounds: ${formatEuro(bill.tableSubtotalCents)}`;
+      allRoundsSubEl.hidden = false;
+    } else {
+      allRoundsSubEl.hidden = true;
+    }
+
+    // Round tabs + Start new round action
+    $("#round-tabs").innerHTML = state.rounds
+      .map((round) => {
+        const summary = bill.rounds.find((rs) => rs.id === round.id);
+        const units = summary ? summary.itemUnits : 0;
+        const isActive = round.id === activeRound.id;
+        const isCurrentLatest = round.id === latestRound.id;
+        return `
+          <button class="round-tab ${isActive ? "is-active" : ""}" type="button" role="tab" aria-selected="${isActive}" data-select-round="${round.id}">
+            ${isCurrentLatest ? `<span class="round-tab-dot" aria-hidden="true"></span>` : ""}
+            <span>Round ${round.number}</span>
+            <span class="round-tab-count">${units}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    const newRoundBtn = $("#btn-order-new-round");
+    const newRoundLbl = $("#btn-order-new-round-label");
+    newRoundBtn.hidden = !hasAnyOrder;
+    if (hasAnyOrder) {
+      const latestEmpty = getRoundItemUnits(latestRound) === 0;
+      if (latestEmpty && !isLatestRound) {
+        newRoundLbl.textContent = `Go to Round ${latestRound.number}`;
+      } else {
+        newRoundLbl.textContent = state.rounds.length === 1 ? "Start new round" : "New round";
+      }
+    }
+
+    // 1. Person switcher chips (counts reflect active round)
     const chipsHtml = FRIENDS.map((f) => {
-      const p = bill.byPerson[f.id];
+      const rp = roundStats.byPerson[f.id];
       const selected = f.id === state.activePersonId;
       return `
         <button class="person-chip ${selected ? "is-selected" : ""}" type="button" role="tab" aria-selected="${selected}" data-select-person="${f.id}">
           <span class="avatar avatar-sm" style="background:${f.color}">${f.initials}</span>
           <span class="person-chip-name">${f.name}${f.isHost ? " (You)" : ""}</span>
-          <span class="person-chip-count">${p.itemCount}</span>
+          <span class="person-chip-count">${rp.itemCount}</span>
         </button>
       `;
     }).join("");
     $("#person-chips").innerHTML = chipsHtml;
 
-    // 2. Acting banner
+    // 2. Acting banner (clearly displays active round & allows quick jump to latest)
     const activeFriend = getFriend(state.activePersonId);
-    const activeBill = bill.byPerson[activeFriend.id];
+    const activeRoundPerson = roundStats.byPerson[activeFriend.id];
+    const roundBadgeHtml = isLatestRound
+      ? `<span class="acting-round-pill">Round ${activeRound.number}</span>`
+      : `<span class="acting-round-pill is-earlier">Editing R${activeRound.number}</span>`;
+
+    const rightHtml = !isLatestRound
+      ? `
+        <div class="acting-right">
+          <span class="acting-subtotal">${formatEuro(activeRoundPerson.subtotalCents)}</span>
+          <button class="acting-jump-btn" type="button" data-select-round="${latestRound.id}">R${latestRound.number} →</button>
+        </div>`
+      : `
+        <div class="acting-right">
+          <span class="acting-subtotal">${formatEuro(activeRoundPerson.subtotalCents)}${state.rounds.length > 1 ? " this round" : " so far"}</span>
+        </div>`;
+
     $("#acting-banner").innerHTML = `
-      <span>Ordering as <strong>${activeFriend.name}${activeFriend.isHost ? " (Host)" : ""}</strong></span>
-      <span class="acting-subtotal">${formatEuro(activeBill.subtotalCents)} so far</span>
+      <div class="acting-left">
+        <span>Ordering as <strong>${activeFriend.name}${activeFriend.isHost ? " (Host)" : ""}</strong></span>
+        ${roundBadgeHtml}
+      </div>
+      ${rightHtml}
     `;
 
     // 3. Category pills
@@ -710,22 +981,22 @@
       )
       .join("");
 
-    // 4. Menu items list
+    // 4. Menu items list (for active round)
     const visibleItems =
       state.activeCategory === "All"
         ? state.menu
         : state.menu.filter((m) => m.category === state.activeCategory);
 
-    const activeBag = state.individualOrders[state.activePersonId] || {};
+    const activeBag = activeRound.individualOrders[state.activePersonId] || {};
 
     $("#order-menu-list").innerHTML = visibleItems
       .map((item) => {
         const activeQty = activeBag[item.id] || 0;
 
-        // Who individually ordered this item
-        const indivBadges = FRIENDS.filter((f) => (state.individualOrders[f.id]?.[item.id] || 0) > 0)
+        // Who individually ordered this item in the active round
+        const indivBadges = FRIENDS.filter((f) => (activeRound.individualOrders[f.id]?.[item.id] || 0) > 0)
           .map((f) => {
-            const q = state.individualOrders[f.id][item.id];
+            const q = activeRound.individualOrders[f.id][item.id];
             return `
               <span class="mini-who-pill">
                 <span class="avatar avatar-xs" style="background:${f.color}">${f.initials}</span>
@@ -734,8 +1005,8 @@
           })
           .join("");
 
-        // Shared orders of this item
-        const sharedBadges = state.sharedOrders
+        // Shared orders of this item in the active round
+        const sharedBadges = activeRound.sharedOrders
           .filter((s) => s.itemId === item.id && s.qty > 0 && s.participants.length > 0)
           .map((s) => {
             const eachCents = Math.round((item.priceCents * s.qty) / s.participants.length);
@@ -782,13 +1053,19 @@
       })
       .join("");
 
-    // 5. Shared items summary list at bottom of Order screen
-    const activeShared = state.sharedOrders.filter((s) => getMenuItem(s.itemId) && s.qty > 0 && s.participants.length > 0);
+    // 5. Shared items summary list at bottom of Order screen (active round)
+    const activeShared = activeRound.sharedOrders.filter(
+      (s) => getMenuItem(s.itemId) && s.qty > 0 && s.participants.length > 0
+    );
+    $("#shared-section-heading").textContent =
+      state.rounds.length > 1
+        ? `Shared plates & bottles · Round ${activeRound.number}`
+        : "Shared plates & bottles";
     $("#shared-count-pill").textContent = `${activeShared.length} shared`;
 
     if (activeShared.length === 0) {
       $("#shared-items-list").innerHTML = `
-        <div class="empty-state">No shared items yet. Tap <strong>⑂ Share</strong> on any bottle, starter or side to split it.</div>
+        <div class="empty-state">No shared items in Round ${activeRound.number} yet. Tap <strong>⑂ Share</strong> on any bottle, starter or side to split it.</div>
       `;
     } else {
       $("#shared-items-list").innerHTML = activeShared
@@ -815,21 +1092,23 @@
   }
 
   function adjustIndividualQty(itemId, delta) {
+    const round = getActiveRound();
     const pid = state.activePersonId;
-    if (!state.individualOrders[pid]) state.individualOrders[pid] = {};
-    const current = state.individualOrders[pid][itemId] || 0;
+    if (!round.individualOrders[pid]) round.individualOrders[pid] = {};
+    const current = round.individualOrders[pid][itemId] || 0;
     const next = Math.max(0, current + delta);
     if (next === 0) {
-      delete state.individualOrders[pid][itemId];
+      delete round.individualOrders[pid][itemId];
     } else {
-      state.individualOrders[pid][itemId] = next;
+      round.individualOrders[pid][itemId] = next;
     }
     renderCurrentScreen();
   }
 
   function openShareItemSheet(itemId, existingSharedId) {
+    const round = getActiveRound();
     const existing = existingSharedId
-      ? state.sharedOrders.find((s) => s.id === existingSharedId)
+      ? round.sharedOrders.find((s) => s.id === existingSharedId)
       : null;
     const item = getMenuItem(existing ? existing.itemId : itemId);
     if (!item) return;
@@ -858,7 +1137,7 @@
         <div class="extracted-item-card" style="pointer-events:none">
           <div class="extracted-item-info">
             <div class="extracted-item-name">${escapeHtml(item.name)}</div>
-            <div class="extracted-item-desc">${formatEuro(item.priceCents)} each · ${item.category}</div>
+            <div class="extracted-item-desc">${formatEuro(item.priceCents)} each · ${item.category} · Round ${round.number}</div>
           </div>
           <div class="stepper" style="pointer-events:auto">
             <button class="stepper-btn" type="button" id="share-qty-minus">−</button>
@@ -888,7 +1167,7 @@
         <div class="sheet-actions">
           ${existing ? `<button class="btn btn-danger-ghost" type="button" id="btn-remove-shared">Remove</button>` : ""}
           <button class="btn btn-primary btn-grow" type="button" id="btn-save-shared" ${count === 0 ? "disabled style='opacity:0.45'" : ""}>
-            ${existing ? "Update split" : "Add shared item"}
+            ${existing ? "Update split" : `Add to Round ${round.number}`}
           </button>
         </div>
       `;
@@ -921,10 +1200,10 @@
       const removeBtn = $("#btn-remove-shared");
       if (removeBtn && existing) {
         removeBtn.addEventListener("click", () => {
-          state.sharedOrders = state.sharedOrders.filter((s) => s.id !== existing.id);
+          round.sharedOrders = round.sharedOrders.filter((s) => s.id !== existing.id);
           closeSheet();
           renderCurrentScreen();
-          showToast(`Removed shared ${item.name}`);
+          showToast(`Removed shared ${item.name} from Round ${round.number}`);
         });
       }
 
@@ -934,31 +1213,38 @@
         if (existing) {
           existing.qty = qty;
           existing.participants = orderedParticipants;
-          showToast(`Updated shared split for ${item.name}`);
+          showToast(`Updated shared split in Round ${round.number}`);
         } else {
-          state.sharedOrders.push({
+          round.sharedOrders.push({
             id: `sh${state.nextSharedId++}`,
             itemId: item.id,
             qty,
             participants: orderedParticipants
           });
-          showToast(`Shared ${qty} × ${item.name} across ${orderedParticipants.length} people`);
+          showToast(`Shared ${qty} × ${item.name} in Round ${round.number}`);
         }
         closeSheet();
         renderCurrentScreen();
       });
     }
 
-    openSheet(existing ? "Edit shared split" : "Share with table", "");
+    openSheet(
+      existing ? `Edit shared split · Round ${round.number}` : `Share in Round ${round.number}`,
+      ""
+    );
     renderSheetContent();
   }
 
   /* ------------------------------------------------------------------------
-     9. RENDER STEP 4: LIVE SUMMARY
+     9. RENDER STEP 4: LIVE SUMMARY (ALL ROUNDS + PER-ROUND BREAKDOWN)
      ------------------------------------------------------------------------ */
   function renderSummaryScreen(bill) {
+    const latestRound = getLatestRound();
+    const roundCountLabel =
+      state.rounds.length > 1 ? ` · ${state.rounds.length} rounds` : "";
+
     $("#summary-grand-total").textContent = formatEuro(bill.grandTotalCents);
-    $("#summary-total-items").textContent = `${bill.totalItemUnits} ${bill.totalItemUnits === 1 ? "item" : "items"}`;
+    $("#summary-total-items").textContent = `${bill.totalItemUnits} ${bill.totalItemUnits === 1 ? "item" : "items"}${roundCountLabel}`;
     $("#summary-subtotal").textContent = formatEuro(bill.tableSubtotalCents);
     $("#summary-service").textContent = formatEuro(bill.serviceCents);
     $("#summary-tip").textContent = formatEuro(bill.tipCents);
@@ -968,6 +1254,44 @@
           ? `Tip (${state.tipPct}%)`
           : "Tip (0%)"
         : "Tip (Custom)";
+
+    // Per-round breakdown strip
+    const summaryNewRoundBtn = $("#btn-summary-new-round");
+    summaryNewRoundBtn.hidden = bill.totalItemUnits === 0;
+    if (bill.totalItemUnits > 0) {
+      summaryNewRoundBtn.textContent =
+        getRoundItemUnits(latestRound) === 0
+          ? `+ Add to Round ${latestRound.number}`
+          : "+ Start new round";
+    }
+
+    $("#summary-rounds-heading").textContent =
+      state.rounds.length > 1 ? `Rounds breakdown (${state.rounds.length})` : "Rounds breakdown";
+
+    $("#summary-rounds-list").innerHTML = bill.rounds
+      .map((r) => {
+        const isLatest = r.id === latestRound.id;
+        const subText =
+          r.itemUnits > 0
+            ? `${r.itemUnits} ${r.itemUnits === 1 ? "item" : "items"}${r.sharedCount > 0 ? ` · ${r.sharedCount} shared` : ""}`
+            : "No items added yet";
+        return `
+          <button class="round-summary-card ${isLatest ? "is-latest" : ""}" type="button" data-goto-round="${r.id}">
+            <div class="round-summary-left">
+              <div class="round-summary-title-row">
+                <span class="round-summary-title">Round ${r.number}</span>
+                ${isLatest ? `<span class="round-current-tag">Latest</span>` : ""}
+              </div>
+              <div class="round-summary-sub">${subText}</div>
+            </div>
+            <div class="round-summary-right">
+              <span class="round-summary-amount">${formatEuro(r.subtotalCents)}</span>
+              <span class="round-summary-edit">Edit →</span>
+            </div>
+          </button>
+        `;
+      })
+      .join("");
 
     // Sync service switch
     $("#toggle-service").setAttribute("aria-checked", String(state.serviceChargeEnabled));
@@ -988,24 +1312,37 @@
       $("#custom-tip-input").value = (state.customTipCents / 100).toFixed(2).replace(/\.00$/, "");
     }
 
-    // Per-person breakdown cards
+    // Per-person breakdown cards (accumulated across all rounds, with per-round receipt grouping)
     const listHtml = FRIENDS.map((f) => {
       const p = bill.byPerson[f.id];
       const isOpen = state.expandedSummaryIds.has(f.id);
+      const nonEmptyRounds = p.byRound.filter((rb) => rb.lines.length > 0);
 
       const itemLinesHtml =
-        p.lines.length > 0
-          ? p.lines
-              .map(
-                (line) => `
-                <div class="receipt-line">
-                  <span>
-                    ${escapeHtml(line.label)}
-                    ${line.tag ? `<span class="receipt-line-tag">(${line.tag})</span>` : ""}
-                  </span>
-                  <span class="receipt-line-price">${formatEuro(line.cents)}</span>
-                </div>`
-              )
+        nonEmptyRounds.length > 0
+          ? nonEmptyRounds
+              .map((rb) => {
+                const linesMarkup = rb.lines
+                  .map(
+                    (line) => `
+                    <div class="receipt-line">
+                      <span>
+                        ${escapeHtml(line.label)}
+                        ${line.tag ? `<span class="receipt-line-tag">(${line.tag})</span>` : ""}
+                      </span>
+                      <span class="receipt-line-price">${formatEuro(line.cents)}</span>
+                    </div>`
+                  )
+                  .join("");
+
+                return `
+                  <div class="receipt-round-header">
+                    <span>Round ${rb.roundNumber}</span>
+                    <span class="receipt-round-subtotal">${formatEuro(rb.subtotalCents)}</span>
+                  </div>
+                  ${linesMarkup}
+                `;
+              })
               .join("")
           : `<div class="receipt-line is-extra"><span>No items ordered yet</span><span>€0.00</span></div>`;
 
@@ -1014,7 +1351,7 @@
           ? `
             <div class="receipt-divider"></div>
             <div class="receipt-line is-extra">
-              <span>Food &amp; drink subtotal</span>
+              <span>Food &amp; drink subtotal${state.rounds.length > 1 ? " (all rounds)" : ""}</span>
               <span class="receipt-line-price">${formatEuro(p.subtotalCents)}</span>
             </div>
             ${
@@ -1036,6 +1373,9 @@
           `
           : "";
 
+      const roundsNote =
+        nonEmptyRounds.length > 1 ? ` · ${nonEmptyRounds.length} rounds` : "";
+
       return `
         <div class="person-summary-card ${isOpen ? "is-open" : ""}">
           <button class="person-summary-trigger" type="button" data-toggle-summary="${f.id}" aria-expanded="${isOpen}">
@@ -1047,7 +1387,7 @@
                   ${f.isHost ? `<span class="host-tag">Host</span>` : ""}
                 </div>
                 <div class="person-summary-sub">
-                  ${p.lines.length} ${p.lines.length === 1 ? "line" : "lines"} · food ${formatEuro(p.subtotalCents)}
+                  ${p.lines.length} ${p.lines.length === 1 ? "line" : "lines"}${roundsNote} · food ${formatEuro(p.subtotalCents)}
                 </div>
               </div>
             </div>
@@ -1072,32 +1412,89 @@
   }
 
   /* ------------------------------------------------------------------------
-     10. RENDER STEP 5: WAITER VIEW
+     10. RENDER STEP 5: WAITER VIEW (NEW ROUND ONLY vs EVERYTHING)
      ------------------------------------------------------------------------ */
-  function renderWaiterScreen() {
-    const groups = computeWaiterGroups();
+  function renderWaiterScreen(bill) {
+    const latestRound = getLatestRound();
+    const isLatestScope = state.waiterScope === "latest";
+    const groups = computeWaiterGroups(state.waiterScope);
     const totalQty = groups.reduce((acc, g) => acc + g.totalQty, 0);
+    const activeCheckedSet = isLatestScope ? latestRound.waiterCheckedIds : state.waiterAllCheckedIds;
+
+    // Update toggle buttons & badges
+    const latestBtn = $("#btn-waiter-scope-latest");
+    const allBtn = $("#btn-waiter-scope-all");
+    latestBtn.classList.toggle("is-active", isLatestScope);
+    latestBtn.setAttribute("aria-selected", String(isLatestScope));
+    allBtn.classList.toggle("is-active", !isLatestScope);
+    allBtn.setAttribute("aria-selected", String(!isLatestScope));
+
+    $("#waiter-latest-badge").textContent = `R${latestRound.number}`;
+    $("#waiter-all-badge").textContent =
+      state.rounds.length > 1 ? `${state.rounds.length} rounds` : "All";
+
+    if (isLatestScope) {
+      $("#waiter-scope-caption").textContent =
+        state.rounds.length > 1
+          ? `Round ${latestRound.number} only — what to tell the waiter now`
+          : "Round 1 only — ready to read to the waiter";
+    } else {
+      $("#waiter-scope-caption").textContent =
+        state.rounds.length > 1
+          ? `Everything — all ${state.rounds.length} rounds combined`
+          : "Everything — full Table 7 order (Round 1)";
+    }
 
     $("#waiter-total-qty").textContent = String(totalQty);
     $("#waiter-course-count").textContent = String(groups.length);
 
+    // Show "Start new round · Order more" once an order exists
+    const waiterNewRoundBtn = $("#btn-waiter-new-round");
+    waiterNewRoundBtn.hidden = bill.totalItemUnits === 0;
+    if (bill.totalItemUnits > 0) {
+      waiterNewRoundBtn.querySelector("span").textContent =
+        getRoundItemUnits(latestRound) === 0
+          ? `+ Add items to Round ${latestRound.number}`
+          : "+ Start new round · Order more";
+    }
+
     const container = $("#waiter-grouped-list");
     if (groups.length === 0) {
-      container.innerHTML = `<div class="empty-state">Nothing ordered yet. Head back to Order to add dishes and drinks.</div>`;
+      if (isLatestScope && bill.totalItemUnits > 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div>No items in <strong>Round ${latestRound.number}</strong> yet.</div>
+            <div class="waiter-empty-actions">
+              <button class="btn btn-primary btn-sm" type="button" data-goto-round="${latestRound.id}">Add to Round ${latestRound.number}</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-waiter-scope="all">Show Everything</button>
+            </div>
+          </div>`;
+      } else {
+        container.innerHTML = `<div class="empty-state">Nothing ordered yet. Head back to Order to add dishes and drinks.</div>`;
+      }
       return;
     }
 
     container.innerHTML = groups
       .map((g) => {
         const linesHtml = g.items
-          .map(({ item, qty, sharedQty }) => {
-            const checked = state.waiterCheckedIds.has(item.id);
-            const note =
-              sharedQty > 0
-                ? sharedQty === qty
-                  ? "For the table (shared)"
-                  : `Includes ${sharedQty} for the table`
-                : item.desc || "";
+          .map(({ item, qty, sharedQty, perRound }) => {
+            const checked = activeCheckedSet.has(item.id);
+            const noteParts = [];
+
+            if (!isLatestScope && state.rounds.length > 1 && perRound.length > 0) {
+              noteParts.push(perRound.map((pr) => `R${pr.roundNumber}: ${pr.qty}`).join(" · "));
+            }
+
+            if (sharedQty > 0) {
+              noteParts.push(
+                sharedQty === qty ? "For the table (shared)" : `Includes ${sharedQty} for the table`
+              );
+            } else if (noteParts.length === 0 && item.desc) {
+              noteParts.push(item.desc);
+            }
+
+            const note = noteParts.join(" · ");
 
             return `
               <button class="waiter-line ${checked ? "is-checked" : ""}" type="button" data-waiter-toggle="${item.id}">
@@ -1126,7 +1523,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     11. RENDER STEP 6: SETTLE-UP VIEW
+     11. RENDER STEP 6: SETTLE-UP VIEW (ACCUMULATED ACROSS ALL ROUNDS)
      ------------------------------------------------------------------------ */
   function renderSettleScreen(bill) {
     const payer = getFriend(state.payerId);
@@ -1140,12 +1537,25 @@
       (f) => `<option value="${f.id}" ${f.id === payer.id ? "selected" : ""}>${f.name}${f.isHost ? " (Host · You)" : ""}</option>`
     ).join("");
 
+    $("#settle-rounds-eyebrow").textContent =
+      state.rounds.length > 1
+        ? `Paying the restaurant · All ${state.rounds.length} rounds`
+        : "Paying the restaurant · Round 1";
     $("#payer-headline").textContent = `${payer.name} pays The Copper Kettle`;
     $("#settle-grand-total").textContent = formatEuro(bill.grandTotalCents);
     $("#payer-own-label").textContent = `${payer.name}’s own share`;
     $("#payer-own-share").textContent = formatEuro(payerBill.totalCents);
     $("#payer-to-collect").textContent = formatEuro(toCollectCents);
     $("#owes-section-heading").textContent = `What everyone owes ${payer.name}`;
+
+    const settleNewRoundBtn = $("#btn-settle-new-round");
+    const latestRound = getLatestRound();
+    settleNewRoundBtn.querySelector("span").textContent =
+      bill.totalItemUnits === 0
+        ? "Back to Order"
+        : getRoundItemUnits(latestRound) === 0
+          ? `+ Add items to Round ${latestRound.number}`
+          : "+ Start new round · Order more";
 
     // Progress stats
     const owingFriends = others.filter((f) => bill.byPerson[f.id].totalCents > 0);
@@ -1308,6 +1718,22 @@
         return;
       }
 
+      // Step 3: Select round tab (switch round without losing data)
+      const roundTab = e.target.closest("[data-select-round]");
+      if (roundTab) {
+        state.activeRoundId = roundTab.dataset.selectRound;
+        renderCurrentScreen();
+        return;
+      }
+
+      // Jump directly to a specific round on the Order screen
+      const gotoRoundBtn = e.target.closest("[data-goto-round]");
+      if (gotoRoundBtn) {
+        state.activeRoundId = gotoRoundBtn.dataset.gotoRound;
+        navigateTo("order");
+        return;
+      }
+
       // Step 3: Select person chip
       const personChip = e.target.closest("[data-select-person]");
       if (personChip) {
@@ -1355,12 +1781,24 @@
         return;
       }
 
-      // Step 5: Tick off waiter line
+      // Step 5: Toggle Waiter scope ("latest" vs "all")
+      const waiterScopeBtn = e.target.closest("[data-waiter-scope]");
+      if (waiterScopeBtn) {
+        state.waiterScope = waiterScopeBtn.dataset.waiterScope;
+        renderCurrentScreen();
+        return;
+      }
+
+      // Step 5: Tick off waiter line (scoped per round or all-rounds view)
       const waiterLine = e.target.closest("[data-waiter-toggle]");
       if (waiterLine) {
         const iid = waiterLine.dataset.waiterToggle;
-        if (state.waiterCheckedIds.has(iid)) state.waiterCheckedIds.delete(iid);
-        else state.waiterCheckedIds.add(iid);
+        const checkedSet =
+          state.waiterScope === "latest"
+            ? getLatestRound().waiterCheckedIds
+            : state.waiterAllCheckedIds;
+        if (checkedSet.has(iid)) checkedSet.delete(iid);
+        else checkedSet.add(iid);
         renderCurrentScreen();
         return;
       }
@@ -1372,6 +1810,12 @@
         return;
       }
     });
+
+    // Start new round / Order more actions across screens
+    $("#btn-order-new-round").addEventListener("click", () => startNewRound(false));
+    $("#btn-summary-new-round").addEventListener("click", () => startNewRound(true));
+    $("#btn-waiter-new-round").addEventListener("click", () => startNewRound(true));
+    $("#btn-settle-new-round").addEventListener("click", () => startNewRound(true));
 
     // Step 1: Add custom menu item
     $("#btn-add-menu-item").addEventListener("click", () => openEditMenuItemSheet(null));
@@ -1417,9 +1861,13 @@
       renderSummaryScreen(computeBill());
     });
 
-    // Step 5: Reset waiter ticks
+    // Step 5: Reset waiter ticks (for active scope)
     $("#btn-reset-waiter-ticks").addEventListener("click", () => {
-      state.waiterCheckedIds.clear();
+      if (state.waiterScope === "latest") {
+        getLatestRound().waiterCheckedIds.clear();
+      } else {
+        state.waiterAllCheckedIds.clear();
+      }
       renderCurrentScreen();
       showToast("Cleared waiter ticks");
     });

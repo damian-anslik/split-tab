@@ -226,9 +226,19 @@
             <h2 class="screen-title">Tap a friend to order</h2>
           </div>
           <div class="header-stat">
-            <span class="header-stat-label">Table subtotal</span>
+            <span class="header-stat-label" id="order-round-stat-label">Round 1</span>
             <strong class="header-stat-value" id="order-table-subtotal">€0.00</strong>
+            <span class="header-stat-sub" id="order-all-rounds-total" hidden></span>
           </div>
+        </div>
+
+        <!-- Round Selector Bar -->
+        <div class="round-bar" id="round-bar">
+          <div class="round-tabs-scroller" id="round-tabs" role="tablist" aria-label="Order rounds"></div>
+          <button class="btn-new-round" id="btn-order-new-round" type="button" hidden>
+            <span aria-hidden="true">+</span>
+            <span id="btn-order-new-round-label">Start new round</span>
+          </button>
         </div>
 
         <!-- Sticky Person Switcher + Category Pills -->
@@ -244,7 +254,7 @@
         <!-- Active Shared Items Quick Strip -->
         <div class="shared-section" id="shared-items-section">
           <div class="section-heading-row">
-            <h3 class="section-heading">Shared plates &amp; bottles</h3>
+            <h3 class="section-heading" id="shared-section-heading">Shared plates &amp; bottles</h3>
             <span class="pill-count" id="shared-count-pill">0 shared</span>
           </div>
           <div id="shared-items-list" class="shared-list"></div>
@@ -294,6 +304,15 @@
               <strong id="summary-tip">€0.00</strong>
             </div>
           </div>
+        </div>
+
+        <!-- Per-Round Breakdown -->
+        <div class="rounds-summary-section" id="summary-rounds-section">
+          <div class="section-heading-row">
+            <h3 class="section-heading" id="summary-rounds-heading">Rounds breakdown</h3>
+            <button class="btn btn-secondary btn-sm" id="btn-summary-new-round" type="button" hidden>+ Order more</button>
+          </div>
+          <div class="rounds-summary-list" id="summary-rounds-list"></div>
         </div>
 
         <!-- Service Charge & Tip Controls -->
@@ -361,6 +380,21 @@
           <button class="btn btn-ghost btn-sm" id="btn-reset-waiter-ticks" type="button">Reset ticks</button>
         </div>
 
+        <!-- Waiter Scope Toggle: New round only vs Everything -->
+        <div class="waiter-scope-wrap">
+          <div class="waiter-scope-toggle" role="tablist" aria-label="Waiter order scope">
+            <button class="waiter-scope-btn" type="button" role="tab" data-waiter-scope="latest" id="btn-waiter-scope-latest" aria-selected="false">
+              <span>New round only</span>
+              <span class="waiter-scope-badge" id="waiter-latest-badge">R1</span>
+            </button>
+            <button class="waiter-scope-btn" type="button" role="tab" data-waiter-scope="all" id="btn-waiter-scope-all" aria-selected="true">
+              <span>Everything</span>
+              <span class="waiter-scope-badge" id="waiter-all-badge">All</span>
+            </button>
+          </div>
+          <div class="waiter-scope-caption" id="waiter-scope-caption">Showing all rounds combined</div>
+        </div>
+
         <div class="card waiter-hero">
           <div class="waiter-hero-stat">
             <strong id="waiter-total-qty">0</strong>
@@ -379,6 +413,10 @@
         </div>
 
         <div id="waiter-grouped-list" class="waiter-groups"></div>
+
+        <button class="btn btn-secondary btn-block" id="btn-waiter-new-round" type="button" hidden>
+          <span>+ Start new round · Order more</span>
+        </button>
 
         <div class="screen-footer-cta">
           <button class="btn btn-secondary" data-goto="summary" type="button">Back to split</button>
@@ -405,7 +443,7 @@
         <div class="card payer-card">
           <div class="payer-top-row">
             <div>
-              <span class="eyebrow-muted">Paying the restaurant</span>
+              <span class="eyebrow-muted" id="settle-rounds-eyebrow">Paying the restaurant · All rounds</span>
               <h3 class="payer-headline" id="payer-headline">Damian pays The Copper Kettle</h3>
             </div>
             <div class="payer-total" id="settle-grand-total">€0.00</div>
@@ -446,8 +484,8 @@
         <div class="settle-list" id="settle-list"></div>
 
         <div class="screen-footer-cta">
-          <button class="btn btn-secondary btn-block" data-goto="order" type="button">
-            <span>Add another round of drinks</span>
+          <button class="btn btn-secondary btn-block" id="btn-settle-new-round" type="button">
+            <span>+ Start new round · Order more</span>
           </button>
         </div>
       </section>
