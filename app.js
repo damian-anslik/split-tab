@@ -227,7 +227,8 @@
     } else {
       renderCurrentScreen();
     }
-    showToast(`Started Round ${newRound.number} — tap items to order more`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    showToast(`Round ${newRound.number} started — tap items to order more`);
   }
 
   /* ------------------------------------------------------------------------
